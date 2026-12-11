@@ -35,6 +35,10 @@ class MyApp extends StatelessWidget {
         useMaterial3: true,
       ),
       home: const AutoReplyLoggerViewer(
+        // Production: hide FAB, open by shaking the device twice.
+        // showFab: kDebugMode,
+        enableShakeToOpen: true,
+        minimumShakeCount: 2,
         child: DemoHomePage(),
       ),
     );
@@ -139,13 +143,21 @@ class _DemoHomePageState extends State<DemoHomePage> {
       event: 'message',
       payload: {'type': 'ping'},
     );
+    NetworkLogger.signalr(
+      hubUrl: 'https://api.example.com/hubs/chat',
+      event: 'invoke',
+      method: 'SendMessage',
+      args: ['hello'],
+      result: 'ok',
+      durationMs: 25,
+    );
     NetworkLogger.sse(
       url: 'https://api.example.com/events',
       event: 'update',
       data: {'count': 3},
       statusCode: 200,
     );
-    setState(() => _status = 'Manual GraphQL / gRPC / WS / SSE logged');
+    setState(() => _status = 'Manual GraphQL / gRPC / WS / SSE / SignalR logged');
   }
 
   @override
@@ -192,7 +204,7 @@ class _DemoHomePageState extends State<DemoHomePage> {
               OutlinedButton.icon(
                 onPressed: _manualSamples,
                 icon: const Icon(Icons.hub),
-                label: const Text('GraphQL / gRPC / WS / SSE samples'),
+                label: const Text('GraphQL / gRPC / WS / SSE / SignalR'),
               ),
             ],
           ),

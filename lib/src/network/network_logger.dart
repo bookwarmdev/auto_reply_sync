@@ -45,6 +45,21 @@ class NetworkLogger {
     String? curl,
     Map<String, dynamic>? extra,
   }) {
+    String resolvedCurl;
+    try {
+      resolvedCurl = curl ??
+          buildCurl(
+            method: method,
+            url: url,
+            headers: requestHeaders,
+            body: requestBody,
+          );
+    } catch (_) {
+      resolvedCurl =
+          "curl -X ${method.toUpperCase()} '$url' "
+          '# [body omitted: serialization failed]';
+    }
+
     record(
       NetworkCall(
         kind: NetworkKind.rest,
@@ -58,13 +73,7 @@ class NetworkLogger {
         requestBody: requestBody,
         responseBody: responseBody,
         error: error,
-        curl: curl ??
-            buildCurl(
-              method: method,
-              url: url,
-              headers: requestHeaders,
-              body: requestBody,
-            ),
+        curl: resolvedCurl,
         extra: extra ?? const {},
       ),
     );
@@ -182,6 +191,36 @@ class NetworkLogger {
         responseBody: data,
         error: error,
         operationName: event,
+        extra: {
+          'event': event,
+          ...?extra,
+        },
+      ),
+    );
+  }
+
+
+  static void signalr({
+    required String hubUrl,
+    required String event,
+    String? method,
+    Object? args,
+    Object? result,
+    Object? error,
+    int? durationMs,
+    Map<String, dynamic>? extra,
+  }) {
+    record(
+      NetworkCall(
+        kind: NetworkKind.signalr,
+        stack: NetworkStack.signalr,
+        method: (method ?? event).toUpperCase(),
+        url: hubUrl,
+        durationMs: durationMs,
+        requestBody: args,
+        responseBody: result,
+        error: error,
+        operationName: method ?? event,
         extra: {
           'event': event,
           ...?extra,

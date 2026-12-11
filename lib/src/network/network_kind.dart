@@ -5,6 +5,7 @@ enum NetworkKind {
   graphql,
   websocket,
   sse,
+  signalr,
 }
 
 /// Concrete client / stack that produced the call.
@@ -18,6 +19,7 @@ enum NetworkStack {
   websocket,
   sse,
   grpc,
+  signalr,
   custom,
 }
 
@@ -34,6 +36,8 @@ extension NetworkKindX on NetworkKind {
         return 'WebSocket';
       case NetworkKind.sse:
         return 'SSE';
+      case NetworkKind.signalr:
+        return 'SignalR';
     }
   }
 }
@@ -59,6 +63,8 @@ extension NetworkStackX on NetworkStack {
         return 'SSE';
       case NetworkStack.grpc:
         return 'gRPC';
+      case NetworkStack.signalr:
+        return 'SignalR';
       case NetworkStack.custom:
         return 'custom';
     }

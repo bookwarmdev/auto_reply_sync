@@ -18,5 +18,6 @@ export 'src/network/network_logger.dart';
 export 'src/network/openapi_network.dart';
 export 'src/network/realtime_network.dart';
 export 'src/network/retrofit_network.dart';
+export 'src/network/signalr_network.dart';
 export 'src/ui/widgets/api_log_detail_sheet.dart';
 export 'src/ui/logger_viewer.dart';

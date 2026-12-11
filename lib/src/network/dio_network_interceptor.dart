@@ -66,37 +66,58 @@ class AutoReplyDioInterceptor extends Interceptor {
     Object? responseBody,
     Object? error,
   }) {
-    final started = options.extra[_startKey];
-    final durationMs = started is DateTime
-        ? DateTime.now().difference(started).inMilliseconds
-        : null;
+    // Logging must never throw into the Dio interceptor chain.
+    try {
+      final started = options.extra[_startKey];
+      final durationMs = started is DateTime
+          ? DateTime.now().difference(started).inMilliseconds
+          : null;
 
-    final requestHeaders = <String, dynamic>{
-      for (final e in options.headers.entries) e.key: e.value?.toString(),
-    };
+      final requestHeaders = <String, dynamic>{
+        for (final e in options.headers.entries) e.key: e.value?.toString(),
+      };
 
-    NetworkLogger.rest(
-      method: options.method,
-      url: options.uri.toString(),
-      stack: stack,
-      statusCode: statusCode,
-      durationMs: durationMs,
-      requestHeaders: requestHeaders,
-      responseHeaders: responseHeaders,
-      requestBody: logRequestBody ? _truncate(options.data) : null,
-      responseBody: responseBody,
-      error: error,
-      curl: buildCurl(
+      String curl;
+      try {
+        curl = buildCurl(
+          method: options.method,
+          url: options.uri.toString(),
+          headers: requestHeaders,
+          body: options.data,
+        );
+      } catch (_) {
+        curl =
+            "curl -X ${options.method.toUpperCase()} '${options.uri}' "
+            '# [body omitted: serialization failed]';
+      }
+
+      Object? requestBody;
+      try {
+        requestBody = logRequestBody ? _truncate(options.data) : null;
+      } catch (_) {
+        requestBody = '[request body omitted: serialization failed]';
+      }
+
+      NetworkLogger.rest(
         method: options.method,
         url: options.uri.toString(),
-        headers: requestHeaders,
-        body: options.data,
-      ),
-      extra: {
-        if (options.queryParameters.isNotEmpty)
-          'queryParameters': options.queryParameters,
-      },
-    );
+        stack: stack,
+        statusCode: statusCode,
+        durationMs: durationMs,
+        requestHeaders: requestHeaders,
+        responseHeaders: responseHeaders,
+        requestBody: requestBody,
+        responseBody: responseBody,
+        error: error,
+        curl: curl,
+        extra: {
+          if (options.queryParameters.isNotEmpty)
+            'queryParameters': options.queryParameters,
+        },
+      );
+    } catch (_) {
+      // Swallow — a log failure must not surface as a DioException.
+    }
   }
 
   Map<String, dynamic> _headers(Map<String, List<String>> map) {

@@ -1,5 +1,5 @@
-
 import 'package:auto_reply_sync/auto_reply_sync.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -52,6 +52,94 @@ void main() {
     expect(curl, contains("curl -X POST"));
     expect(curl, contains('-H'));
     expect(curl, contains('--data'));
+    expect(curl, contains('{"a":1}'));
+  });
+
+  test('buildCurl does not throw on FormData and uses multipart placeholder', () {
+    final form = FormData.fromMap({
+      'name': 'Ada',
+      'avatar': MultipartFile.fromString(
+        'fake-bytes',
+        filename: 'avatar.png',
+      ),
+    });
+
+    late final String curl;
+    expect(
+      () {
+        curl = buildCurl(
+          method: 'POST',
+          url: 'https://example.com/upload',
+          headers: {'Content-Type': 'multipart/form-data'},
+          body: form,
+        );
+      },
+      returnsNormally,
+    );
+
+    expect(curl, contains("curl -X POST 'https://example.com/upload'"));
+    expect(curl, contains('-H'));
+    expect(curl, contains('[multipart FormData'));
+    expect(curl, contains('name=Ada'));
+    expect(curl, contains('avatar=[file:avatar.png]'));
+    expect(curl, isNot(contains('fake-bytes')));
+  });
+
+  test('NetworkLogger.rest with FormData does not throw', () {
+    final form = FormData.fromMap({'token': 'abc'});
+    expect(
+      () => NetworkLogger.rest(
+        method: 'POST',
+        url: 'https://example.com/multipart',
+        stack: NetworkStack.dio,
+        statusCode: 200,
+        requestBody: form,
+      ),
+      returnsNormally,
+    );
+    final entry = logger.store.entries.single;
+    expect(entry.curl, contains('curl -X POST'));
+    expect(entry.curl, contains('[multipart FormData'));
+  });
+
+  test('AutoReplyDioInterceptor logs FormData without throwing', () {
+    final form = FormData.fromMap({
+      'file': MultipartFile.fromString('x', filename: 'x.txt'),
+    });
+    final interceptor = AutoReplyDioInterceptor();
+    final options = RequestOptions(
+      path: '/upload',
+      baseUrl: 'https://example.com',
+      method: 'POST',
+      data: form,
+      headers: {'Authorization': 'Bearer t'},
+    );
+    options.extra['_ars_start'] = DateTime.now();
+
+    expect(
+      () => interceptor.onResponse(
+        Response(requestOptions: options, statusCode: 200, data: {'ok': true}),
+        ResponseInterceptorHandler(),
+      ),
+      returnsNormally,
+    );
+
+    expect(logger.store.length, 1);
+    final entry = logger.store.entries.single;
+    expect(entry.curl, contains("curl -X POST"));
+    expect(entry.curl, contains('[multipart FormData'));
+    expect(entry.statusCode, 200);
+  });
+
+  test('buildCurl uses toString for non-JSON objects', () {
+    final curl = buildCurl(
+      method: 'POST',
+      url: 'https://example.com',
+      body: Object(),
+    );
+    expect(curl, contains('--data'));
+    expect(curl, contains('Instance of'));
+    expect(curl, contains('Object'));
   });
 
   test('network entry exposes headers payload response timing', () {

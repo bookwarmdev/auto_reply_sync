@@ -1,6 +1,7 @@
-import 'package:draggable_fab/draggable_fab.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:shake/shake.dart';
 
 import '../core/auto_reply_logger.dart';
 import '../models/log_entry.dart';
@@ -8,8 +9,18 @@ import '../models/log_level.dart';
 import 'widgets/log_detail_sheet.dart';
 import 'widgets/log_filter_bar.dart';
 import 'widgets/log_list_tile.dart';
+import 'widgets/peekable_fab.dart';
 
 /// Floating overlay logger (flutter_awesome_logger / DevTools Logging style).
+///
+/// Production tip: hide the FAB and open via shake:
+/// ```dart
+/// AutoReplyLoggerViewer(
+///   showFab: kDebugMode,
+///   enableShakeToOpen: true,
+///   child: app,
+/// )
+/// ```
 class AutoReplyLoggerViewer extends StatefulWidget {
   const AutoReplyLoggerViewer({
     super.key,
@@ -18,13 +29,39 @@ class AutoReplyLoggerViewer extends StatefulWidget {
     this.fabColor,
     this.initialHeightFraction = 0.4,
     this.showFab = true,
+    this.enableShakeToOpen = true,
+    this.shakeThresholdGravity = 2.7,
+    this.shakeSlopTimeMS = 500,
+    this.shakeCountResetTime = 3000,
+    this.minimumShakeCount = 2,
+    this.shakeOpensOnly = false,
   });
 
   final Widget child;
   final Color backgroundColor;
   final Color? fabColor;
   final double initialHeightFraction;
+
+  /// Show the floating terminal button. Prefer `kDebugMode` in production apps.
   final bool showFab;
+
+  /// When true, shaking the device toggles (or opens) the logger panel.
+  final bool enableShakeToOpen;
+
+  /// G-force threshold for shake detection (lower = more sensitive).
+  final double shakeThresholdGravity;
+
+  /// Minimum ms between counted shakes.
+  final int shakeSlopTimeMS;
+
+  /// Reset shake count after this many ms of idle.
+  final int shakeCountResetTime;
+
+  /// Shakes required before the panel opens (use 2+ in production).
+  final int minimumShakeCount;
+
+  /// If true, shake only opens the panel (does not close it).
+  final bool shakeOpensOnly;
 
   @override
   State<AutoReplyLoggerViewer> createState() => _AutoReplyLoggerViewerState();
@@ -38,18 +75,71 @@ class _AutoReplyLoggerViewerState extends State<AutoReplyLoggerViewer> {
   final Set<LogLevel> _levels = {};
   bool _networkOnly = false;
   final ScrollController _scrollController = ScrollController();
+  ShakeDetector? _shakeDetector;
 
   @override
   void initState() {
     super.initState();
     logger.store.addListener(_onStoreChanged);
+    _startShakeIfNeeded();
+  }
+
+  @override
+  void didUpdateWidget(covariant AutoReplyLoggerViewer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final shakeConfigChanged =
+        oldWidget.enableShakeToOpen != widget.enableShakeToOpen ||
+            oldWidget.shakeThresholdGravity != widget.shakeThresholdGravity ||
+            oldWidget.shakeSlopTimeMS != widget.shakeSlopTimeMS ||
+            oldWidget.shakeCountResetTime != widget.shakeCountResetTime ||
+            oldWidget.minimumShakeCount != widget.minimumShakeCount;
+    if (shakeConfigChanged) {
+      _stopShake();
+      _startShakeIfNeeded();
+    }
   }
 
   @override
   void dispose() {
+    _stopShake();
     logger.store.removeListener(_onStoreChanged);
     _scrollController.dispose();
     super.dispose();
+  }
+
+  void _startShakeIfNeeded() {
+    if (!widget.enableShakeToOpen) return;
+    // Shake uses device sensors — skip on unsupported platforms quietly.
+    if (kIsWeb) return;
+
+    try {
+      _shakeDetector = ShakeDetector.autoStart(
+        onPhoneShake: (_) => _onShake(),
+        shakeThresholdGravity: widget.shakeThresholdGravity,
+        shakeSlopTimeMS: widget.shakeSlopTimeMS,
+        shakeCountResetTime: widget.shakeCountResetTime,
+        minimumShakeCount: widget.minimumShakeCount,
+      );
+    } catch (_) {
+      // Sensors unavailable (desktop simulator, etc.)
+      _shakeDetector = null;
+    }
+  }
+
+  void _stopShake() {
+    try {
+      _shakeDetector?.stopListening();
+    } catch (_) {}
+    _shakeDetector = null;
+  }
+
+  void _onShake() {
+    if (!mounted) return;
+    if (widget.shakeOpensOnly) {
+      if (!_open) setState(() => _open = true);
+      return;
+    }
+    _toggle();
   }
 
   void _onStoreChanged() {
@@ -62,7 +152,8 @@ class _AutoReplyLoggerViewerState extends State<AutoReplyLoggerViewer> {
     setState(() {
       _expanded = !_expanded;
       final screenH = MediaQuery.sizeOf(context).height;
-      _height = _expanded ? screenH * 0.92 : screenH * widget.initialHeightFraction;
+      _height =
+          _expanded ? screenH * 0.92 : screenH * widget.initialHeightFraction;
     });
   }
 
@@ -86,26 +177,30 @@ class _AutoReplyLoggerViewerState extends State<AutoReplyLoggerViewer> {
       networkOnly: _networkOnly,
     );
 
-    return Scaffold(
-      floatingActionButton: widget.showFab
-          ? DraggableFab(
-              child: FloatingActionButton(
+    // Material (not Scaffold) so the half-off edge bubble is not clipped.
+    return Material(
+      type: MaterialType.transparency,
+      child: SizedBox.expand(
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Positioned.fill(child: widget.child),
+            if (_open) _buildPanel(context, entries),
+            if (widget.showFab)
+              PeekableFab(
                 backgroundColor: widget.fabColor,
                 onPressed: _toggle,
-                tooltip: 'Logger',
                 child: Badge(
                   isLabelVisible: logger.store.length > 0,
                   label: Text('${logger.store.length}'),
-                  child: Icon(_open ? Icons.close : Icons.terminal),
+                  child: Icon(
+                    _open ? Icons.close : Icons.terminal,
+                    color: Colors.white,
+                  ),
                 ),
               ),
-            )
-          : null,
-      body: Stack(
-        children: [
-          widget.child,
-          if (_open) _buildPanel(context, entries),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -117,7 +212,8 @@ class _AutoReplyLoggerViewerState extends State<AutoReplyLoggerViewer> {
         onVerticalDragUpdate: (details) {
           setState(() {
             final next = _height - details.delta.dy;
-            _height = next.clamp(140.0, MediaQuery.sizeOf(context).height * 0.95);
+            _height =
+                next.clamp(140.0, MediaQuery.sizeOf(context).height * 0.95);
           });
         },
         child: AnimatedContainer(
@@ -185,7 +281,6 @@ class _AutoReplyLoggerViewerState extends State<AutoReplyLoggerViewer> {
                         controller: _scrollController,
                         itemCount: entries.length,
                         itemBuilder: (context, index) {
-                          // Newest first
                           final entry = entries[entries.length - 1 - index];
                           return LogListTile(
                             entry: entry,
